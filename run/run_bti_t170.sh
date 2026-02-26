@@ -33,11 +33,11 @@ icn="bti"              # Initial condition type (barotropic instability)
 res=170                # Spectral truncation (T170)
 plon=512               # Grid points in longitude (must match res)
 plev=1                 # Number of vertical levels (1 for shallow water)
-npes=1                 # Total MPI tasks (1 = serial)
-mpi=0                  # MPI flag (0 = no MPI)
+npes=8                 # Total MPI tasks (1 = serial)
+mpi=1                  # MPI flag (0 = no MPI)
 
 # Model run parameters
-tstd=1440               # Timesteps per day
+tstd=1440              # Timesteps per day
 ndays=10               # Run length in days
 delorder=2             # Hyperdiffusion order (2/4/8)
 nuflag="FIXNU"         # Viscosity flag (FIXNU or VARNU)
@@ -172,7 +172,11 @@ else
     cd "$ic_rundir"
 
     echo "  Running genx..."
-    ./genx > genx.out 2>&1
+    if [[ $mpi -eq 1 ]]; then
+       mpirun -np ${npes} ./genx > genx.out 2>&1
+    else
+       ./genx > genx.out 2>&1
+    fi
 
     [[ -f progsc.ini ]] || { echo "ERROR: genx did not produce progsc.ini"; cat genx.out; exit 1; }
 
@@ -233,7 +237,12 @@ cd "$rundir"
 echo "  Running bobx..."
 echo "  Output directory: $rundir"
 set +e
-./bobx < bobx.in > bobx.out 2>&1
+if [[ $mpi -eq 1 ]]; then
+    mpirun -np ${npes} ./bobx < bobx.in > bobx.out 2>&1
+else
+    ./bobx < bobx.in > bobx.out 2>&1
+fi
+
 rc=$?
 set -e
 
