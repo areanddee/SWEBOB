@@ -1,0 +1,66 @@
+--------------------------------------------------------------
+Contents of this file:
+	1) Directory structure
+	2) Test case
+--------------------------------------------------------------
+
+This file pertains to the shallow water equation version of BOB
+
+See README_bti for how to run the test case
+
+--------------------------------------------------------------
+
+1) Directory structure
+----------------------
+
+The tar archive unpacks into the directory ~/swbob/
+
+~/swbob/ contains the following subdirectories:
+
+
+	grids/		an empty directory for storing the horizonatal grids
+	ics/		an empty directory for storing the initial conditions
+	src/		contains the model source code
+	run/		contains scripts to compile and run the model 
+			(PS & HS test cases)
+	jobs/		where the model is run and the output stored
+	test/		some existing output to verify the model ran correctly
+	bin/		contains "clean", a script to tidy model output directories
+
+The source code is divided into a number of subdirectories of src:
+
+	grids/		code to generate the horizontal grid
+	genini/		code to generate the initial conditions
+
+	model/		the main model code
+	spectral/	spectral and fourier space computations
+	rfft/		fourier transforms
+	include/	.h files common to all code
+	utils/		miscillaneous utility subroutines
+	putils/		parallelization subroutines
+	timer/		code to generate run-time information
+	diagnostics/	code to generate model output
+
+The scripts in run (rungrid, runic, runbob) compile
+the code and launch a batch job to run the executable.
+
+During the compilation, various temporary build directories, of the
+form ~/swbob/build_ics etc., are created to store the .o files. These
+are deleted after compilation.
+
+Once the executable is compiled it is moved to a subdirectory of
+~/swbob/jobs, eg. ~/swbob/jobs/label.bti.T42/, where the model is run
+and the output files are stored.
+
+--------------------------------------------------------------
+
+2) Test case
+------------
+
+To verify correct functionality, the model is set up to run a
+barotropic instability initial value problem.  Parameters in the
+various jobscripts supplied with this archive are set initially to run
+the Galewski-Polvani-Scott test case.
+
+Further instructions to run the test case are in the file README_bti.
+

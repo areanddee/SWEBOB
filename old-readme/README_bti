@@ -1,0 +1,122 @@
+
+-------------------------------------------------------------
+Barotropic instability initial value problem test case
+-------------------------------------------------------------
+
+1) cd to run directory:
+
+	% cd ~/swbob/run
+
+------------------------
+
+2) generate the model grid:
+
+	Set horizontal resolution in the shell script "rungrid" and run
+
+	% rungrid
+
+	rungrid complies the code and runs the executable to make the grid.
+	This need only be done once for a particular resolution.
+	A grid file (e.g. GRID.T85) is placed in ~/swbob/grids.
+
+	(compilation is done in the temporary directory ~/swbob/build_grid.)
+
+------------------------
+
+3) generate the initial condition:
+
+	Set parameters in the shell script "runic" or "runic_interactive"
+	(test case, horizontal resolution, number of processors etc).
+
+	Compile code and launch a batch job:
+
+	% runic
+
+OR (in case of problems with batch job submission)
+
+	% runic_interactive
+	...followed by mpirun in an interactive batch job (instructions output
+from runic_interactive)
+
+	The initial condition need only be made once for a particular
+	horizontal and vertical resolution. An initial condition file 
+	(e.g. bti.T85.ini) is placed in ~/swbob/ics.
+
+	(compilation is done in the temporary directory ~/swbob/build_icn.)
+	(various debugging diagnostics are output in ~/swbob/jobs/${jobname}.)
+
+------------------------
+
+4) compile and run the model:
+
+	Set parameters in the shell script "runbob" or "runbob_interactive"
+	(test case, jobname, resolution, timestep, run length etc)
+
+	Compile code and launch a batch job:
+
+	% runbob
+
+OR (to run interactively and watch output)
+	
+	% runbob_interactive
+	...followed by mpirun in an interactive batch job
+
+	(compilation is done in the temporary directory ~/swbob/build_bob.)
+	(job is run and output is stored in ~/swbob/jobs/${jobname}.)
+
+------------------------
+
+[[this part not yet implimented:
+5) check the output:
+	
+	For resolution T85 check the eddy kinetic energy output in
+~/swbob/jobs/test1.bti.T85/bobx.out (if run using runbob) or  
+output to the screen (if run interactively) against the file
+~/swbob/test/bti.T85/bobx.out supplied with this archive.
+]]
+
+------------------------
+
+6) diagnostics: 
+	
+	The model is run and the diagnostic files are output in a
+subdirectory of the form ~/swbob/jobs/test1.bti.T85 where T85 is the
+horizontal resolution. The following diagnostics are output:
+
+
+	1) snapshots of full fields
+
+		test1.bti.T85.z.dddd - relative vorticity
+		test1.bti.T85.t.dddd - perturbation geopotential
+		test1.bti.T85.u.dddd - zonal velocity
+
+	where dddd is the dump number (= time in days if there is one
+	dump per day)
+	these are 3-D arrays of the form (longitude,latitude,plev)
+	they are output as unformatted and sequential
+
+
+[[this part not yet implimented:
+	2) norms (all output in ascii) [[not yet implemented]]
+
+		test1.bti.T85.normz   - L2 norm of relative vorticity (zeta)
+		test1.bti.T85.normzs  - L_infinity norm of zeta
+		test1.bti.T85.normgzs - L_infinity norm of |grad zeta|
+
+	these are 1-D arrays, with values output every hour
+
+		test1.bti.T85.eke     - globally averaged eddy kinetic energy
+
+	first column is time in days, second is eke.
+]]
+
+7) clean:
+
+	Remove miscellaneous output/error files from job directory:
+	
+	~/swbob/bin/clean ~/swbob/jobs/$jobname
+
+------------------------
+
+
+

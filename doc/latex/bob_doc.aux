@@ -1,0 +1,70 @@
+\relax 
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{1}}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Numerical details}{1}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2a.}Equations}{1}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(i)}Shallow water equations}{1}}
+\newlabel{sw}{{2.1}{2}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(ii)}Primitive equations}{2}}
+\newlabel{pe}{{2.3}{2}}
+\newlabel{hydrostatic}{{2.4}{3}}
+\newlabel{continuity}{{2.5}{3}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2b.}Horizontal discretization}{3}}
+\newlabel{p2f}{{2.6}{3}}
+\newlabel{f2s}{{2.7}{3}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2c.}Vertical discretization}{4}}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces Sketch of the vertical discretization of the pressure level version of the model. Levels are in solid lines, half-levels in dotted lines.}}{5}}
+\newlabel{fig:mlevs}{{1}{5}}
+\newlabel{t2gpcp}{{2.14}{5}}
+\newlabel{d2w}{{2.16}{5}}
+\newlabel{dcap2d}{{2.17}{6}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2d.}Hyperdiffusion}{6}}
+\newlabel{diffusion}{{2.18}{6}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2e.}Time stepping}{6}}
+\@writefile{toc}{\contentsline {section}{\numberline {3}Implementation}{7}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3a.}Domain decomposition for parallelization}{7}}
+\newlabel{section:decomp}{{3a.}{7}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(i)}Physical space and Fourier space decomposition}{7}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Decomposition of the physical space.}}{8}}
+\newlabel{fig:phys_decomp}{{2}{8}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(ii)}Spectral space decomposition}{9}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Decomposition of the spectral space and grouping of the zonal space into chunks of high and low zonal wavenumbers.}}{9}}
+\newlabel{fig:spec_decomp}{{3}{9}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3b.}Basic loop description}{10}}
+\newlabel{section:loop}{{3b.}{10}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(i)}Physical space loop structure}{10}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(ii)}Fourier space loop structure}{11}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(iii)}Spectral space loop structure}{13}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3c.}Transposition Algorithm}{15}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3d.}Fortran implementation and filestructure}{16}}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Distribution of the 2D Fourier space over the PEs. The arrow indicates the forward transposition.}}{16}}
+\newlabel{fig:fourier_space}{{4}{16}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Transposition.}}{17}}
+\newlabel{fig:transposition}{{5}{17}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces The example calling for the code generating the executable {\bf  genini.F}. The exact form of calls from {\bf  initscg.F} depends on the particular initial condition being generated. The calls to {\bf  tzstruct.F} and {\bf  verini.F} are only present in the primitive equation version.}}{18}}
+\newlabel{fig:genini_arb}{{6}{18}}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces Calling tree for the main BOB during the initialization stage up to the loop over time. The calls to {\bf  tzstruct.F} and {\bf  verini.F} are only present in the primitive equation version.}}{19}}
+\newlabel{fig:main_init}{{7}{19}}
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces Calling tree for the main BOB program code during the loop over time.}}{20}}
+\newlabel{fig:main_tstep}{{8}{20}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}Obtaining and running the software}{21}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4a.}Description of the run scripts}{21}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(i)}rungrid}{22}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(ii)}runic}{22}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(iii)}runbob}{23}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(iv)}Interactive job submission}{23}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4b.}Test case solutions}{23}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(i)}Shallow water equations}{23}}
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces Relative vorticity at day 6 for the shallow water barotropic instability test case, with a resolution of T341. Contour interval is $2\times 10^{-5}\times (\ldots  , -3, -1, 1, 3,\ldots  )$ and negative contours are dashed. (From the output file bti.T341.z.0006.) }}{24}}
+\newlabel{fig:test-bti}{{9}{24}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {(ii)}Primitive equations}{24}}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces Surface (975 hPa) relative vorticity at day 10 for the primitive equation baroclinic instability test case, with a resolution of T341 with 20 vertical levels. Contour interval is $2\times 10^{-5}\times (\ldots  , -3, -1, 1, 3,\ldots  )$ and negative contours are dashed. (From the output file ps.T341L20.z.0010.) }}{25}}
+\newlabel{fig:test-ps}{{10}{25}}
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces Time averaged and zonally averaged zonal velocity and potential temperature, run at T42 with 20 equally spaced pressure levels. Time average is over the last 1000 days of a 1200 day run. Contour interval for $\mathaccentV {bar}016u$ is 4 m/s, negative contours dashed; contour interval for $\mathaccentV {bar}016\theta $ is 5 K.}}{26}}
+\newlabel{fig:test-hs}{{11}{26}}
+\@writefile{toc}{\contentsline {section}{Acknowledgements}{xxvii}}
+\@writefile{toc}{\contentsline {section}{References}{xxviii}}
+\@writefile{toc}{\contentsline {section}{Appendix A -- The Vertical Matrices}{xxix}}
+\newlabel{d2dcap}{{4.1}{xxix}}
+\newlabel{w2tt}{{4.2}{xxix}}
+\newlabel{ucorr}{{4.3}{xxix}}
+\newlabel{tcorr}{{4.4}{xxix}}

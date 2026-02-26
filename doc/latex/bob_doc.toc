@@ -1,0 +1,31 @@
+\contentsline {section}{\numberline {1}Introduction}{1}
+\contentsline {section}{\numberline {2}Numerical details}{1}
+\contentsline {subsection}{\numberline {2a.}Equations}{1}
+\contentsline {subsubsection}{\numberline {(i)}Shallow water equations}{1}
+\contentsline {subsubsection}{\numberline {(ii)}Primitive equations}{2}
+\contentsline {subsection}{\numberline {2b.}Horizontal discretization}{3}
+\contentsline {subsection}{\numberline {2c.}Vertical discretization}{4}
+\contentsline {subsection}{\numberline {2d.}Hyperdiffusion}{6}
+\contentsline {subsection}{\numberline {2e.}Time stepping}{6}
+\contentsline {section}{\numberline {3}Implementation}{7}
+\contentsline {subsection}{\numberline {3a.}Domain decomposition for parallelization}{7}
+\contentsline {subsubsection}{\numberline {(i)}Physical space and Fourier space decomposition}{7}
+\contentsline {subsubsection}{\numberline {(ii)}Spectral space decomposition}{9}
+\contentsline {subsection}{\numberline {3b.}Basic loop description}{10}
+\contentsline {subsubsection}{\numberline {(i)}Physical space loop structure}{10}
+\contentsline {subsubsection}{\numberline {(ii)}Fourier space loop structure}{11}
+\contentsline {subsubsection}{\numberline {(iii)}Spectral space loop structure}{13}
+\contentsline {subsection}{\numberline {3c.}Transposition Algorithm}{15}
+\contentsline {subsection}{\numberline {3d.}Fortran implementation and filestructure}{16}
+\contentsline {section}{\numberline {4}Obtaining and running the software}{21}
+\contentsline {subsection}{\numberline {4a.}Description of the run scripts}{21}
+\contentsline {subsubsection}{\numberline {(i)}rungrid}{22}
+\contentsline {subsubsection}{\numberline {(ii)}runic}{22}
+\contentsline {subsubsection}{\numberline {(iii)}runbob}{23}
+\contentsline {subsubsection}{\numberline {(iv)}Interactive job submission}{23}
+\contentsline {subsection}{\numberline {4b.}Test case solutions}{23}
+\contentsline {subsubsection}{\numberline {(i)}Shallow water equations}{23}
+\contentsline {subsubsection}{\numberline {(ii)}Primitive equations}{24}
+\contentsline {section}{Acknowledgements}{xxvii}
+\contentsline {section}{References}{xxviii}
+\contentsline {section}{Appendix A -- The Vertical Matrices}{xxix}

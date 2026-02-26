@@ -1,0 +1,1674 @@
+\documentclass[12pt]{article}
+\usepackage[dvips]{graphicx}
+\usepackage{times}
+\usepackage{natbib,rotating}
+\usepackage{mystylefile}
+\usepackage{amsmath}
+
+\usepackage{verbatim}
+\usepackage{layout}
+\usepackage{calc}
+
+\newcommand{\figs}{./figs}
+\newcommand{\lfigs}{./figs}
+
+\def\lmpref#1 {\noindent #1 \vspace*{.15in}}
+
+\oddsidemargin 0in
+\evensidemargin 0in
+\markboth{}{}
+\topmargin -.25 in
+\headheight 0.5in
+\headsep 0.1in
+\textwidth 6.3in
+\textheight 9.0in
+\footskip .3in
+\jot 3mm
+\renewcommand{\baselinestretch}{1.15}
+
+\numberwithin{equation}{section}
+\pagestyle{empty}
+
+\begin{document}
+\pagenumbering{roman}
+\setcounter{page}{2}
+{\raggedleft \hfill\today}
+\sloppy
+
+\vspace{4cm}
+
+\begin{center}
+   {\bf {\LARGE BOB:  Model Description and User's Guide}}
+
+\vspace{2cm}
+R. K. Scott$\;^1$\\
+L. Rivier$\;^2$\\
+R. Loft$\;^2$\\
+L. M. Polvani$\;^1$
+
+\vspace{2cm}
+
+{\it NCAR Technical Note}, June, 2003
+
+\vspace{4cm}
+
+
+{\small $^1\,$Department of Applied Physics and Applied Mathematics, Columbia
+  University, New York, New York}\\
+
+{\small $^2\,$Computational Science Division, National Center for Atmospheric
+  Research, Boulder, Colorado}
+\end{center}
+
+
+\newpage
+\pagestyle{plain}
+\tableofcontents
+
+\newpage
+
+
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\section{Introduction}
+
+This document provides a users guide and detailed description of the
+Fortran implementation of BOB (Built On Beowolf). BOB solves the
+shallow water equations and dry, hydrostatic primitive equations in
+pressure coordinates on a spherical domain.  It has been designed with
+the intention of providing an efficient spectral implementation of the
+shallow water and primitive equations that can be run on the inexpensive
+commodity clusters that are being used increasingly as an alternative
+to high performance computers.
+
+A common problem encountered on such clusters is the limited cache and memory
+sizes. To overcome this limitation, BOB makes use of several optimization
+techniques.  First, a recursion relation is used to calculate the associated
+Legendre polynomials (ALPs) at each timestep ``on the fly'', thus eliminating
+the need for the order $N^3$ storage encountered when loading the ALPs from
+memory.  Second, the need to store the scalar derivatives of the ALPs is
+avoided by taking advantage of a simple relation between these and the ALPs
+themselves. The implementation of the Legendre transform is cache blocked in
+latitude to ensure that the working arrays fit in the cache of each processor,
+and is unrolled to keep memory traffic low. The cache blocking enables the
+high performance of the model to be maintained even at very high resolutions.
+Finally, a one-dimensional domain decomposition and transposition procedure is
+used in latitude and wavenumber space that ensures efficient load balancing
+among processors.
+
+Two versions of the code are described in this report: the shallow water
+equations and the dry, adiabatic primitive equations, both on a spherical
+domain.  The code has been designed to run in parallel using a message passing
+interface (MPI).  For each system we provide the details of the numerical
+implementation of the model, as well as a description of the parallel
+implementation and the loop structure and file structure of the Fortran code
+itself.  Finally, we have included a section describing how to obtain, compile
+and run the code, together with some test case results.
+
+\section{Numerical details}
+
+Since the horizontal equations and discretization of the primitive
+equations closely resemble those of the shallow water equations, in
+this section and throughout, the main discussion will be of the shallow
+water equations. The differences arising in the primitive equations
+are described as appropriate.
+
+\subsection{Equations}
+
+\subsubsection{Shallow water equations}
+
+Following Hack and Jakob (1992), the shallow water equations on a 
+spherical domain can be formulated in terms of absolute vorticity
+$\eta$, divergence $\delta$, and geopotential
+$\Phi\equiv\bar\Phi+\Phi'$ (where $\bar\Phi$ is the constant global
+average of $\Phi$) as follows:
+\begin{align}\label{sw}
+\frac{\partial\eta}{\partial t} &=
+-\frac1{a(1-\mu^2)}\frac{\partial A}{\partial\lambda} -
+\frac1a\frac{\partial B}{\partial\mu} \nonumber \\
+%
+\frac{\partial\delta}{\partial t} &=
+\ \ \ \frac1{a(1-\mu^2)}\frac{\partial B}{\partial\lambda} -
+\frac1a\frac{\partial A}{\partial\mu} - \nabla^2\Phi'-\nabla^2E
+\nonumber \\
+%
+\frac{\partial\Phi'}{\partial t} &=
+-\frac1{a(1-\mu^2)}\frac{\partial C}{\partial\lambda} -
+\frac1a\frac{\partial D}{\partial\mu} - \bar\Phi\delta.
+\end{align}
+Here, $\mu=\sin\phi$, $\phi$ is the latitude, $\lambda$ is the
+longitude, and $a$ is the planetary radius.  The nonlinear terms on
+the right-hand sides are given by
+\begin{eqnarray*}
+A =U\eta, & \ \  & B = V\eta,\\
+C = U\Phi, & \ \  & D = V\Phi', \ \ \ \ \ \ \ E = \frac{U^2+V^2}{2(1-\mu^2)},
+\end{eqnarray*}
+where $U\equiv u\cos\phi$, $V\equiv v\cos\phi$, and $u$ and $v$ are
+the zonal and meridional velocity components, respectively. The
+velocity ${\bf V}\equiv(u,v)$ is related to $\eta$ and $\delta$
+through
+\begin{equation}
+{\bf V}={\bf k}\times{\bf\nabla}\psi + {\bf\nabla}\chi
+\end{equation}
+for a streamfunction $\psi$ and velocity potential $\chi$ satisfying
+$\eta=\nabla^2\psi+f$ and $\delta=\nabla^2\chi$, where
+$f=2\Omega\sin\phi$ is the Coriolis parameter and $\Omega$ is the
+planetary rotation rate.
+
+\subsubsection{Primitive equations}
+
+The primitive equations with pressure $p$ as the vertical coordinate
+can be written in a similar form in terms of prognostic variables
+$\eta$, $\delta$, and the potential temperature $\theta$:
+\begin{align}\label{pe}
+\frac{\partial\eta}{\partial t} &=
+-\frac1{a(1-\mu^2)}\frac{\partial A}{\partial\lambda} -
+\frac1a\frac{\partial B}{\partial\mu} \nonumber \\ 
+%
+\frac{\partial\delta}{\partial t} &=
+\ \ \ \frac1{a(1-\mu^2)}\frac{\partial B}{\partial\lambda} -
+\frac1a\frac{\partial A}{\partial\mu} - \nabla^2\Phi-\nabla^2E
+\nonumber \\
+%
+\frac{\partial\theta}{\partial t} &=
+-\frac1{a(1-\mu^2)}\frac{\partial C}{\partial\lambda} -
+\frac1a\frac{\partial D}{\partial\mu} - \bar\Phi\delta - F,
+\end{align}
+where now the nonlinear terms are defined as
+\begin{eqnarray*}
+ & & \hspace{-5mm} A = U\eta+V\delta+\frac{\partial V\omega}{\partial p},
+ \ \ \ \ \ \ \ B = V\eta+U\delta+\frac{\partial U\omega}{\partial p},\\
+ & & \hspace{-5mm} C = U\theta,  \ \ \ \ \ \ \ D = V\theta, \ \ \ \ \ \ \ 
+E = \frac{U^2+V^2}{2(1-\mu^2)}, \ \ \ \ \ \ \
+F = \frac{\partial\omega\theta'}{\partial p},
+\end{eqnarray*}
+and $\omega=dp/dt$ is the vertical pressure velocity. The system
+\eqref{pe} is closed using the hydrostatic relation between $\Phi$ and
+$\theta$,
+\begin{equation}\label{hydrostatic}
+-\frac1{C_p}\frac{\partial\Phi}{\partial\xi}=\theta,
+\end{equation}
+and the continuity equation relating $\omega$ and $\delta$,
+\begin{equation}\label{continuity}
+\frac{\partial\omega}{\partial p}=-\delta,
+\end{equation}
+where $C_p$ is the specific heat at constant pressure, $\xi=(p/p_s)^\kappa$,
+is an auxiliary vertical coordinate, $p_s$ is a reference surface presure,
+$\kappa=R/C_p$ and $R$ is the gas constant.
+
+\subsection{Horizontal discretization}
+
+The shallow water version of BOB is a parallel version of the shallow water
+model described in Hack and Jakob (1992) incorporating various the
+optimization procedures mentioned in the introduction. These procedures are
+described in more detail in this section and in section 3 below, and some
+details can also be found in Rivier et al. (2002).  We first outline the main
+ideas of the horizontal discretization, following Hack and Jakob (1992), to
+which
+the reader is referred for further details.  These ideas are common to both the
+shallow water version and the primitive equation version of the model.
+
+A physical field $\xi$ is transformed from physical space into Fourier or
+latitude space, using the discrete Fourier transform:
+\begin{equation}\label{p2f}
+\xi^m(\mu)=\frac1I\sum^I_{i=1}\xi(\lambda_i,\mu)e^{im\lambda_i},
+\end{equation}
+where there are $I$ zonal grid points located at longitudes $\lambda_i$, and
+where $m$ is the Fourier wavenumber. The field is then transformed from
+Fourier space to spectral space using the Legendre transform and associated
+Legendre polynomials, $P^m_n$:
+\begin{equation}\label{f2s}
+\xi^m_n=\sum^J_{j=1}\xi^m(\mu_j)P^m_n(\mu_j)w_j,
+\end{equation}
+where there are $J$ Gaussian latitudes $\mu_j$, with weights $w_j$,
+%\begin{equation}
+%w_j=\frac{2(1-\mu^2_j)}{[JP_{J-1}(\mu_j)]^2}
+%\end{equation}
+and where $P_n$ is the Legendre polynomial of degree $n$.
+
+Assuming $\xi^m(\mu)$ vanishes at the pole, the meridional derivative of $\xi$
+can be represented in spectral space as
+\begin{equation}
+\left(\frac{\partial\xi}{\partial\mu}\right)^m_n=-\sum_{j=1}^J\xi^m(\mu_j)
+\frac{H^m_n(\mu_j)}{a(1-\mu_j^2)}w_j,
+\end{equation}
+where $H^m_n(\mu)$ is defined as
+\begin{equation}
+H^m_n(\mu)=(1-\mu^2)\frac{\partial P^m_n}{\partial\mu}(\mu).
+\end{equation}
+
+Various properties of the associated Legendre polynomials $P^m_n(\mu)$ can be
+used to limit the memory load of the model, which, for the $P^m_n(\mu)$ and
+$H^m_n(\mu)$ is order $N^3$ and becomes prohibitively high at very high
+resolutions.  First, the hemispherical symmetry of the $P^m_n$ means that only
+half the $J$ range is needed in the sum in \eqref{f2s}, reducing the storage
+requirement by a factor of two.  Second, the polynomials, $H^m_n(\mu)$ can be
+computed at each timestep from a relationship involving $P^m_{n+1}(\mu)$ and
+$P^m_{n+1}(\mu)$, and thus do not need to be stored at all (Rivier et al.,
+2002).  Third, the polynomials $P^m_n(\mu)$ themselves can be computed at
+each timestep from a recurrence relationship expressing $P^{m+1}_{n+1}$ in
+terms of $P^{m-1}_{n-1}$, $P^{m-1}_{n+1}$, and $P^{m+1}_{n-1}$.  The storage
+requirements of the precomputed $P^m_n(\mu)$ and other coefficients needed to
+initiate this recurrence relation is only order $N^2$.  The recurrence
+relation itself is numerically stable (Swarztrauber, 1993), and additionally,
+each computed value of $P^m_n$ can be reused for each of the terms appearing
+on the right-hand sides of \eqref{sw} and \eqref{pe}, resulting in an increase
+computation time of only 16\% for the calculation of the spectral
+coefficients.
+% by \eqref{f2s}.
+
+\subsection{Vertical discretization}
+
+The shallow water equations have no vertical dependence, so this section deals
+exclusively with the primitive equation version of the model. For information
+on how to run an uncoupled, multilevel stack of  shallow water equations, see
+section 4 below.
+
+The vertical discretization used for the primitive equation version is a
+standard, second order finite differencing, using pressure as the vertical
+coordinate. For full details, the reader is referred to Saravanan
+(1992). There are $K+1$ ``half-levels'' dividing the vertical domain $[0,p_s]$
+into $K$ arbitrary sub-intervals of width $\Delta p_k$ for $k=0,\ldots,K$.
+The model prognostic variables are defined at the ``full-levels'', which are
+the midpoints of these sub-intervals. The vertical pressure velocity $\omega$,
+on the other hand, is defined at the half-levels.  Figure \ref{fig:mlevs}
+illustrates the relationship between the full-levels, half-levels, and the
+level thicknesses $\Delta p_k$.
+
+\begin{figure}
+\centering {\resizebox{11cm}{!}{\includegraphics{\figs/mlev1.eps}}}
+\caption{Sketch of the vertical discretization of the pressure level
+  version of the model. Levels are in solid lines, half-levels in
+  dotted lines.}
+\label{fig:mlevs}
+\end{figure}
+
+The vertical derivatives appearing on the right-hand sides of \eqref{pe} are
+in flux form. For a flux $F_{k+\frac12}=\omega_{k+\frac12}\bar q_{k+\frac12}$, where $q$
+represents one of $U$, $V$, or $\theta$, and $\bar q_{k+\frac12}=(q_{k+1}+q_k)/2$, the
+vertical derivative of $F$ is defined at the full-level $k$ as
+\begin{equation}
+\left(\frac{\partial F}{\partial p}\right)_k=\frac{F_{k+\frac12}-F_{k-\frac12}}{\Delta p_k}
+\end{equation}
+At the upper and lower pressure half-levels, the boundaries of the vertical
+domain, the pressure-velocity is set to zero,
+$\omega_{\frac12}=\omega_{K+\frac12}=0$. This implies that the flux of any quantity
+throught these surfaces, i.e. into or out of the model domain, is also
+zero.
+
+The choice of boundary condition means that the vertically integrated
+divergence is zero, from \eqref{continuity}, and so the external
+gravity wave mode is excluded. This implies that the $K$ divergences on model
+full-levels, are not linearly independent. It is therefore convenient to work
+with the $K-1$ linearly independent quantities
+$\hat\delta_{k+\frac12}=(\delta_{k+1}-\delta_k)/2$ defined on interior model
+half-levels.
+
+The hydrostatic relation \eqref{hydrostatic} is discretized as follows:
+\begin{equation}
+\frac{\Phi_{k+1}-\Phi_k}{\zeta_{k+1}-\zeta_k}=-C_p\bar \theta_{k+\frac12}
+\end{equation}
+or, equivalently
+\begin{equation}
+\hat\Phi_{k+\frac12}=-C_p\hat\zeta_{k+\frac12}\bar\theta_{k+\frac12}
+\end{equation}
+where $\zeta=(p/p_s)^\kappa$ is an auxiliary vertical coordinate and where
+$\hat\Phi_{k+\frac12}$ and $\hat\zeta_{k+\frac12}$ are defined analagously to
+$\hat\delta_{k+\frac12}$.  This allows a matrix representation of $\Phi$:
+\begin{equation}
+\vec{\hat\Phi}=M_{\theta\rightarrow\hat\Phi}\vec\theta
+\end{equation}
+where $\vec{\hat q}=(\hat q_{1+\frac12},\ldots,\hat q_{K-\frac12})$ denotes a
+column vector of length $K-1$ and 
+where $M$ is a $(K-1)\times K$ matrix defined by
+\begin{equation}\label{t2gpcp}
+\left[M_{\theta\rightarrow\hat\Phi}\right]_{k,k'} = 
+\begin{cases}
+-\frac12 C_p\hat\zeta_{k+\frac12}& \text{if $k'=k+1$ or $k'=k$},\\
+0& \text{otherwise}
+\end{cases}
+\end{equation}
+
+Similarly, the discretization of the continuity equation can be written in
+matrix form,
+\begin{equation}
+\vec\omega=M_{\delta\rightarrow\omega}M_{\hat\delta\rightarrow\delta}\vec{\hat\delta}
+\end{equation}
+where, $M_{\delta\rightarrow\omega}$ and $M_{\hat\delta\rightarrow\delta}$ are
+$K\times K$ and $(K-1)\times K$ matrices, respectively, given by
+\begin{equation}\label{d2w}
+\left[M_{\delta\rightarrow\omega}\right]_{k,k'} = 
+\begin{cases}
+-\Delta p_{k'}& \text{if $k'\le k$},\\
+0& \text{otherwise}
+\end{cases}
+\end{equation}
+and
+\begin{equation}\label{dcap2d}
+\left[M_{\hat\delta\rightarrow\delta}\right]_{k,k'} = 
+\begin{cases}
+2p_{k'+\frac12}/p_{K+\frac12}& \text{if $k'<k$},\\
+2(p_{k'+\frac12}/p_{K+\frac12}-1) & \text{if $k'\ge k$}.
+\end{cases}
+\end{equation}
+
+These relatively small ``vertical'' matrices are computed once at the
+beginning of each calculation and then stored in a common block. The same is
+done with matrices arising from the decomposition of the potential temperature
+field into reference and perturbation components, needed for the semi-implicit
+time-stepping, and from hyperdiffusion terms added to the right-hand sides of
+\eqref{pe} (see sections 2d and 2e below).  For further details of these
+matrices see Appendix A, and Saravanan (1992).
+
+\subsection{Hyperdiffusion}
+
+For dynamically interesting initial conditions, equations \eqref{sw} and
+\eqref{pe} will typically exhibit extremely rapid formation of large gradients
+in the vorticity and potential temperature, leading to small scale features
+that are beyond the capabilities of the model resolution.  Horizontal
+diffusion, or higher order hyperdiffusion terms are therefore added to the
+right-hand sides of the equations to stop the cascade of -nstrophy to small
+scales and to render the solution computationally well-posed. These terms
+appear in the equations in the form
+\begin{equation}\label{diffusion}
+\frac{\partial\xi}{\partial t}  = \ldots + \gamma\nabla^{2n}\xi
+\end{equation}
+where $\xi$ represents each of the prognostic variables, $\zeta$, $\delta$,
+$\theta$, or $\Phi$, and the dots represent the other terms on the right-hand
+sides of \eqref{sw} and \eqref{pe}. The coefficient $\gamma$ is chosen
+according to the dynamical problem and the horizontal grid resolution. The
+order $n$ of the diffusion operator governs the extent to which the diffusion
+is scale-selective, acting preferentially on the small scales in the
+model. The larger $n$ the greater the scale-selectivity, and the less impact
+the diffusion has on the large scale features.  Typical values used for
+meteorological applications are $n=1,2,3,4$; $n=1$ corresponds to ordinary
+diffusion.
+
+\subsection{Time stepping}
+
+The time stepping is a leapfrog scheme in which the terms associated with
+gravity waves and with the horizontal diffusion are treated implicitly. Full
+details of the semi-implicit scheme can be found in Hack and Jacob (1993) for
+the case of the shallow water equations and in Saravanan (1992) for the case
+of the primitive equations. For the purposes of the semi-implicit scheme, the
+potential temperature field in the primitive equations is decomposed into a
+reference profile, $\theta^R$, and deviations from this,
+$\theta'=\theta-\theta^R$.  The linearization of the right-hand side of the
+$\theta$ equation in \eqref{pe} is then treated implicitly, while the
+remaining nonlinear contribution is treated explicitly.  The reference
+potential temperature used in the primitive equation version of BOB
+corresponds to that of an isothermal atmosphere.
+
+Since the leap frog scheme produces a computational mode, a Robert-Asselin
+filter is
+used to damp it out. Both the semi-implicit leapfrog scheme and Robert-Asselin
+filter are standard and widely used in the this type of model.
+
+
+\section{Implementation}
+
+In this section we describe the implementation of the numerical equations
+described in the previous section. This includes a description of the
+decomposition of the physical, Fourier, and spectral domains used for the
+parallelization, details of the Fortran loop structures used to cycle over the
+decomposed fields in each domain, details of the transposition between the
+Fourier space and spectral space decompostion, and, finally, a description of
+the filestructure and dependencies of the Fortran code itself.
+
+\subsection{Domain decomposition for parallelization}
+
+\label{section:decomp}
+
+The domain is divided into subdomains in the horizontal direction only, that
+is, there is no vertical decomposition. What follows in this subsection
+therefore applies equally to both the shallow water version and the primitive
+equation version of BOB.
+
+In the horizontal direction we use a one-dimensional decomposition. This is in
+contrast to earlier work on two-dimensional decompostions by Foster and Worley
+(1994). Although the 2D decomposition allows for a finer grain decomposition
+this also results in considerably more network traffic, requiring expensive
+low-latency--high-bandwidth networks. The 1D decomposition used here avoids
+this high network traffic and also makes use of load balancing among
+processors. Further, the decomposition is designed such that the memory
+footprint of each processor is small and can fit in the relatively small L2
+cache of less expensive Pentium-based clusters.
+
+\subsubsection{Physical space and Fourier space decomposition}
+
+In both physical space and Fourier space the domain is decomposed such that
+the latitudes are distributed uniformly over the processing elements (PEs);
+there is no decomposition in the zonal direction. This means that the fast
+Fourier transforms (FFTs) are carried out locally on each processor. Since
+these the FFTs are one-dimensional, they fit easily into cache, even at fairly
+high resolutions (beyond T341).
+
+The physical domain is also tiled to ensure that the working set needed to
+compute the nonlinear terms on the right-hand sides of \eqref{sw} or
+\eqref{pe} fits easily into the memory cache of each PE. An example of this
+tiling, and its relation to the latitudinal decomposition, is shown in Figure
+\ref{fig:phys_decomp}, for the case of a spectral resolution of T42 (that is,
+with 128 longitudes and 64 latitudes) using 4 PEs.  The latitudes are
+distibuted uniformly over the 4 PEs, and, for a given latitude, the longitudes
+are all on the same PE. 
+
+The shaded rectangle in the figure represents a single tile, of size ({\em
+nlon} $\times$ {\em nlat}). The tiling, or blocking size parameters {\em nlon}
+and {\em nlat} are specified in the header file {\bf dims.h} (see section 3d
+below), and are chosen such that the tile fits easily into the memory cache of
+each PE. For a 512kB L2 cache the optimal blocking size is {\em nlat} $=4$ and
+{\em nlon} $=8$, but these can be adjusted for easy perfomance tuning and
+portability.
+
+\begin{figure}[htbp!]
+\centering
+{\rotatebox{-90}{\resizebox{8cm}{!}{\includegraphics{\lfigs/phys_decomp.ps}}}}
+\caption{Decomposition of the physical space.}
+\label{fig:phys_decomp}
+\end{figure}
+
+The indices {\em je} and {\em jeg} are shown along the latitude axis in
+Figure ~\ref{fig:phys_decomp}.  {\em jeg} is a global index that represents the
+position in latitude of a specific tile.  {\em je} is an index local to each
+PE that represents the position in latitudes of a tile on an individual PE.
+For the spectral resolution of T42 on 4 PEs used in this example, each PE
+contains 2 latitudinal tiles. The figure shows latitudes up to {\em plat/2},
+this being the size of the latitudinal array dimension.  In physical space a
+separate loop is used to cycle the two hemispheres; in spectral space, only
+half the latitudinal domain of the associated Legendre polynomials is needed
+because of the hemispherical symmetry.  Again, it is the tiling in latitude
+space that allows the working set of the Fourier coefficients and the
+associated Legendre polynomials, needed for the Legendre transform \eqref{f2s},
+to fit into the cache on each PE (see also section 3c below).
+
+The index {\em ie} is shown along the longitude axis. It is a global index
+that represents the position in longitude of a specific tile. For details of
+how the tiling shown in Figure \ref{fig:phys_decomp} is implemented in the Fortran
+code to loop over the whole of physical space, see the physical space loop
+description in section 3b below.
+
+\subsubsection{Spectral space decomposition}
+
+In spectral space the domain is decomposed such that the zonal wavenumbers are
+distributed over the PEs; there is no decomposition of the latitudinal
+wavenumber.  Unlike the latitudinal decomposition above, a uniform
+decomposition cannot be used efficiently, since the triangular spectral
+truncation with a uniform decomposition gives rises to an unbalanced load
+distributed over the PEs.  To ensure a balanced load (i.e. to provide roughly
+the same amount of work to each PE) it is necessary to pair zonal wavenumbers
+from opposite ends of the spectrum. That is, if $M$ is the highest wavenumber
+retained in the truncation, the decomposition is applied on the pairing
+$(M,0), (M-1,1), \ldots, (M/2,M/2+1)$ if $M$ is odd, and on the paring
+$(M,0), (M-1,1), \ldots, (M/2)$ if $M$ is even.  
+
+The distribution of the spectral coefficients over the PEs is illustrated in
+Figure \ref{fig:spec_decomp} for a resolution of T42 on 4 PEs (only the
+distribution for the first two PEs is shown). To distribute roughly the same
+number of spectral coefficients to each PE, the {\em m} coefficients are
+grouped into chunks of ``high'' and ``low'' {\em m} coefficients. To save
+memory space, the spectral coefficients are then packed in a single 1D
+structure that contains all the ({\em m},{\em n}) coefficients for every {\em
+m}. The vector {\em scptr}, of length $M+1$ points to the corresponding
+positions of these coefficients within this 1D structure; that is {\em
+scptr}({\em m}) gives the starting position where all the ({\em m},{\em n})
+coefficients associated with that {\em m} reside.  The values of {\em
+scptr}({\em m}) are shown on the figure for selected values of {\em m}.
+
+\begin{figure}[h]
+\centering
+{\resizebox{15cm}{!}{\includegraphics{\lfigs/spec_decomp.eps}}}
+\caption{Decomposition of the spectral space and grouping of the zonal
+  space into chunks of high and low zonal wavenumbers.}
+\label{fig:spec_decomp}
+\end{figure}
+
+Tables 1a and 1b below show the distribution of the low ({\em mch} $=0$) and
+high ({\em mch} $=1$) zonal wavenumbers, respectively, together with the
+values of {\em scptr}({\em m}) for all 4 PEs of this example, and the total
+number of spectral wavenumbers distributed to each processor in each of the
+low and high {\em m} chunks. The total number of spectral wavenumbers residing
+on each PE is then the sum of the two totals, giving 263, 263, 239, and 197
+wavenumbers on PE0, PE1, PE2, and PE3, respectively.
+
+\begin{displaymath}
+\begin{array}{|c|cccc|}
+\hline
+$a$ & & ${\em mch} $ = 0, & $Low {\em m}$ & \\
+\hline
+$PE$ & 0 & 1 & 2 & 3 \\
+${\em m }$ = & $0-5$ & $6-11$ & $12-16$ & $17-21$ \\
+\hline
+${\em scptr}({\em m})$ & 0 & 0 & 0 & 0 \\
+ & 43 & 37 & 31 & 26 \\
+ & 85 & 73 & 61 & 51 \\
+ & 126 & 108 & 90 & 75 \\
+ & 166 & 142 & 118 & 98 \\
+ & 205 & 175 & &\\
+\hline
+$total$ & 242 & 206 & 144 & 119\\
+\hline
+\end{array} \hspace{1.cm}
+\begin{array}{|c|cccc|}
+\hline
+$b$ & & ${\em mch} $ =1, & $High {\em m}$ & \\
+\hline
+$PE$ & 0 & 1 & 2 & 3 \\
+${\em m} $= & $37-42$ & $31-36$ & $26-30$ & $22-25$ \\
+\hline
+${\em scptr}({\em m})$ & 243 & 207 & 145 & 120 \\
+ & 249 & 219 & 162 & 141 \\
+ & 254 & 230 & 178 & 161 \\
+ & 258 & 240 & 193 & 180 \\
+ & 261 & 249 & 207 &  \\
+ & 263 & 257 & &\\
+\hline
+$total$ & 21 & 57 & 75 & 78\\
+\hline
+\end{array}
+\end{displaymath}
+
+{\noindent Table 1: Values of {\em scptr}({\em m}) and the number of
+  wavenumbers stored on each PE in the example of T42 resolution on 4 PEs. (a)
+  low {\em m}, (b) high {\em m}.}
+
+
+
+\subsection{Basic loop description}
+
+\label{section:loop}
+
+As an illustration of the domain decompositions described above, it is useful
+to consider the structure of the basic Fortran DO loops that cover the whole
+physical, Fourier, or spectral domains.  Examples are again given for a
+resolution of T42 on 4 PEs.
+
+\subsubsection{Physical space loop structure}
+
+First consider the physical domain. We want to cycle over all latitudes,
+longitudes, and all vertical levels (recall that the shallow water version can
+be run with {\em plev} uncoupled levels and that standard shallow water has
+{\em plev} $=1$). Because of the tiling in latitude and longitude, the loops
+first cycle over the tiles and then over the latitude and longitude within
+each tile. This is illustrated in the following section of code that cycles
+over all the grid points in the physical domain:
+
+{\footnotesize
+\begin{verbatim}
+   do jeg=jebeg(rank),jeend(rank) ! rank specifies a PE (between 0 and NPE-1)
+      je=jeg-jebeg(rank)+1
+      dx=(2.0d0*Pi)/plonmax(jeg)  ! tile longitude spacing
+      iptr=1
+      do ie=1,ielem(jeg)
+         do k=1,plev
+           do ins=0,1
+             do j=1,nlat2
+               do i=1,nlon
+                 array(i,j,ins,k,ie,je)=0.0d0
+                 lon(i,ie,je)=(iptr-1)*dx
+                 iptr=iptr+1
+               end do
+             end do
+           end do
+        end do
+      end do
+   end do
+\end{verbatim}
+}
+\noindent
+Here, the local variable {\em array} is set to zero on each PE. The union of
+all copies of {\em array} on the different PEs covers the physical domain.
+Similarly, the local variable {\em lon} is set to the longitude on each PE.
+
+As shown in Figure \ref{fig:phys_decomp}, for the case of T42 resolution on 4
+PEs, the global integer valued variables {\em jebeg} and {\em jeend} take the
+following values:
+\begin{center}
+{\em jebeg}(0)=1 \ \ \  {\em jeend}(0)=2 \\
+{\em jebeg}(1)=3 \ \ \  {\em jeend}(1)=4 \\
+{\em jebeg}(2)=5 \ \ \  {\em jeend}(2)=6 \\ 
+{\em jebeg}(3)=7 \ \ \  {\em jeend}(3)=8; \\
+\end{center}
+The loop first runs over {\em jeg}, the latitudinal index of each tile, then
+over {\em ie}, the longitudinal index of each tile. Thus these two loops cycle
+over all the tiles in the domain, as shown in Figure \ref{fig:phys_decomp}.
+Thus, {\em jeg} is a global integer valued variable that provides the
+latitudinal index of each tile, and is also used to access global arrays such
+as {\em plonmax}({\em jeg}).  In contrast, {\em je} is a local integer valued
+variable that runs over the number of tiles in latitude on an individual PE.
+Similarly, {\em ie} is a local integer valued variable that provides the
+longitudinal index of each tile on an individual PE.  Note that the array
+variable {\em ielem}({\em jeg}) has the same dimension as the number of
+latitudinal tiles. This is for the provision, in future model revisions, of a
+computational grid that has varying numbers of longitude points for varying
+latitudes (typically fewer near the poles). In the present version of the
+code, only a uniform rectaungular grid is supported and so the value of {\em
+ielem}({\em jeg}) is currently the same for all {\em jeg} (defined in {\bf
+dims.h}).
+
+The remaining loops run over vertical level ({\em k}), the two hemispheres
+({\em ins}), the latitude within each tile ({\em j}) and the longitude within
+each tile ({\em i}).
+
+
+\subsubsection{Fourier space loop structure}
+
+To illustrate the loop structure in Fourier space we describe in more detail
+how the associated Legendre polynomials are calculated ``on the fly''.  Below
+is the section of the code from the subroutine {\bf spectral.F} (see section
+3d below), which is performed at each timestep before carrying out the
+Legendre transform. For each Fourier coefficient {\em m} we need to calculate
+the $N-m$ polynomials $P^m_n(\mu)$ as a functions of latitude.  At this point
+the latitude-Fourier mode transposition has already been made so that Fourier
+modes, rather than latitudes, are distributed over the PEs.  As described for
+the spectral space decomposition in section 2a above, the Fourier modes are
+grouped in low mode and high mode chunks to ensure load balancing across the
+PEs of the subsequent spectral arrays.
+
+{\footnotesize 
+\begin{verbatim}
+    do mch=0,mchmax(rank) ! loop over the chunks of m
+       do ioe=0,1         ! odd even index 
+          ix=0            ! P memory pointer for compute on fly
+          do jeg=1,jelemg 
+             call loadalp(Pseed(1,0,jeg,ioe,mch),
+   :                      P(1,0,ix,jeg),
+   :                      mbeg(mch,rank)+ioe)
+          end do
+
+          do m=mbeg(mch,rank)+ioe,mend(mch,rank),2
+
+             do ipe=0,P_NODE-1
+                do jeg=jebeg(ipe),jeend(ipe)
+                   je=jeg-jebeg(ipe)+1
+
+                   if (m.ge.mbeg(mch,rank)+2) then
+                       call genalp(P(1,0,0,jeg),
+   :                               genp(1,1+vscptr(m)),
+   :                               ix,
+   :                               m)
+
+c		       (1) call to analysis
+
+                   end if
+                end do
+             end do
+
+c		       (2) call to advance
+c		       (3) call to synthesis
+
+             ix=1-ix
+
+          end do    ! End loop on m
+       end do       ! End loop on ioe
+    end do          ! End loop on mch
+\end{verbatim}
+}
+\noindent
+
+Here, the {\em mch} loop runs over the two chunks (high and low) of Fourier
+modes contained on each PE, that is, {\em mchmax} $=2$ on all PEs. The index
+{\em ioe} allows the subsequent loop on Fourier modes to be split into odd and
+even componenets, necessary for efficient implentation of the ALP recurrence
+relation, which involves $P^{m-1}_{n\pm1}$ and $P^{m+1}_{n\pm1}$ coefficients
+on each pass (see Rivier et al., 2002, Equation (XX)).
+
+Before the recurrence relation can be used, a subset of the ALPs, the ``seed
+values'', need to be loaded into the ALP array {\em P(*,*,*,*)}.  These seed
+values are computed once only during the initialization phase of the model
+(see section 3d below).  The subroutine {\bf loadalp}, called separately for
+each latitudinal tile indexed by {\em jeg}, loads the seed values of the ALPs
+({\em Pseed}) into the array {\em P(*,*,*,*)}.
+
+Once the seed values are loaded into {\em P}, the recurrence relation can be
+used to calculate the remaining ALPs. The {\em m} loop runs over the values of
+{\em m} located on each PE, and is performed separately for the high and low
+mode chunks, and for odd and even modes.
+Within the {\em m} loop, the loops over {\em ipe} and {\em jeg} together cover
+all of tiles in latitude space: {\em P\_NODE} is equal to the number of PEs,
+and {\em jeg} cycles over the tiles associated with each PE. Recall that, at
+this stage, the decomposition over PEs is in Fourier space, so that a
+horizontal array local to a given PE contains all the latitude points and a
+subset of the Fourier modes.
+For a given Fourier mode {\em m} and latitude tile {\em jeg}, {\bf genalp}
+then computes the all the $N-m$ Legendre polynomials associated with that {\em
+m}, as a function of latitude within that tile, and saves the resulting ({\em
+n},latitude) dependent array in {\em P}. This array is then used to perform
+the Legendre transform, taking the terms of the equations from Fourier space
+to spectral space.
+
+Note the location of the calls to {\bf analysis}, {\bf advance} and {\bf
+synthesis} within the same {\em m} loop. The subroutine {\bf analysis}
+performs the Legendre transform, the subroutine {\bf advance} performs the
+timestepping of the spectral coefficients, and the subroutine {\bf synthesis}
+performs the reverse Legendre transform back to Fourier space. Thus the entire
+spectral part of the timestepping is unrolled with respect to Fourier
+wavenumber.  Further, because the domain is tiled in latitude, and separate
+calls to {\bf analysis} and {\bf synthesis} for the forward and reverse
+Legendre transform are made for each tile, each of these routines uses only a
+subset of the ALP array {\em P} and this subset is likely to remain cache
+resident throughout each call.
+
+\subsubsection{Spectral space loop structure}
+
+
+Finally we consider the loop over spectral space, using as an example the call
+to {\bf advance} (labelled (2) in the Fourier space loop illustrated above)
+where the timestepping is performed.  The first part of the loop over spectral
+space has the same structure as that over Fourier space: three loops (over
+{\em mch}, {\em ioe}, {\em m}) fix the value of {\em m}. As noted above, this
+allows the entire spectral part of the model, comprising the forward Legendre
+transform, the timestepping, and the reverse Legendre transform, to be placed
+within the same single loop over Fourier modes as that used for the
+calculation of the ALPs.
+
+Within the Fourier space loops, the pointers {\em nlt\_p} and {\em sc\_p} are
+used to point to the correct position within the 1D arrays that contain,
+respectively, the spectral coefficients of the nonlinear terms ({\em nltsc})
+and the prognostic variables at the current and previous timestep ({\em sc}
+and {\em scm1}). The subset of these arrays defined by the pointers are then
+passed to the subroutine {\bf advance}:
+
+{\footnotesize
+\begin{verbatim}
+      do mch=0,mchmax(rank)
+         do ioe=0,1
+            do m=mbeg(mch,rank)+ioe,mend(mch,rank),2
+
+c	    (0) call to genalp
+c	    (1) call to analysis
+
+               nlt_p=1+2*plev*nnlt*vscptr(m)
+               sc_p =1+2*plev*nsp*scptr(m)
+               for_p =1+2*plev*scptr(m)
+
+               call advance(nltsc(nlt_p),
+     :                      sc(sc_p),
+     :                      scm1(sc_p),
+     :                      eps(1+vscptr(m)),
+     :                      m)
+
+c	    (3) call to synthesis
+
+            end do ! End loop on m
+         end do ! End loop on ioe
+      end do ! End loop on mch
+\end{verbatim}
+} 
+
+In the subroutine {\bf advance}, these 1D arrays are declared as
+multi-dimensional arrays in which the separate dimensions represent the
+vertical levels ({\em k} = $1,\ldots,K$), the latitudinal wavenumber ({\em n}
+$=m,\ldots,N$), the type of nonlinear term or prognostic variable ({\em nnlt}
+or {\em nsp}), and the real or complex part of the coefficient ({\em ic} $=
+0,1$).  See the section of code listed below. Note that, although each
+spectral coefficient is a complex number, it is treated as two real numbers
+for more efficient arithmetic. Thus, {\em ic} $=0$ corresponds to the real
+part of the spectral coefficient and {\em ic} $=1$ corresponds to the imaginary
+part. The pointer {\em nnlt} refers to the different nonlinear terms $A,
+\ldots, F$, appearing on the right-hand sides of \eqref{sw} and \eqref{pe},
+while the pointer {\em nsp} refers to the prognostic variables, $\zeta,
+\delta, \text{ and } \theta \text{ or } \Phi$.
+
+{\footnotesize
+\begin{verbatim}
+      subroutine advance(nltsc,
+     :                   sc,
+     :                   scm1,
+     :                   eps,
+     :                   m)
+
+      INT  m
+      REAL nltsc(0:1,nnlt,m:nn+1,plev)
+      REAL sc(0:1,nsp,m:nn,plev)
+      REAL scm1(0:1,nsp,m:nn,plev)
+      REAL eps(m:nn+1)
+
+      do k=1,plev
+         do n=m,nn
+            do ic=0,1
+               vorterm =  w*nltsc(ic,a_p,n,k) + ...
+            enddo
+         enddo
+      enddo
+\end{verbatim}
+}
+
+It is also possible to pass forcing functions to the timestepping subroutine
+in the same manner as the nonlinear terms and prognostic variables. For
+example, this is done in the primitive equation version of the code to include
+Newtonian cooling and Rayleigh friction terms in the model equations as simple
+parametrizations of atmospheric forcings. This allows the simulation of
+realistic atmospheric flows such as that used for the Held and Suarez (1994)
+test case, described in section 4b below. For example, to allow for Rayleigh
+friction, an additional pointer {\em for\_p} is used that points to the
+correct position in the arrays {\em forvorsc} and {\em fordivsc}, which are
+passed to {\bf advance} as before:
+
+{\footnotesize
+\begin{verbatim}
+
+               for_p =1+2*plev*scptr(m)
+
+               call advance(nltsc(nlt_p),
+     :                      sc(sc_p),
+     :                      scm1(sc_p),
+     :                      forvorsc(for_p),
+     :                      fordivsc(for_p),
+     :                      eps(1+vscptr(m)),
+     :                      m)
+\end{verbatim}
+}
+\noindent and in {\bf advance} these arrays are redefined to have the following structure:
+{\footnotesize
+\begin{verbatim}
+      REAL forvorsc(0:1,m:nn,plev)
+      REAL fordivsc(0:1,m:nn,plev)
+\end{verbatim}
+}
+
+
+\subsection{Transposition Algorithm}
+
+
+\begin{figure}[b]
+\centering
+{\resizebox{13cm}{!}{\includegraphics{\figs/fourier_space.eps}}}
+\caption{Distribution of the 2D Fourier space over the PEs. The arrow
+  indicates the forward transposition.}
+\label{fig:fourier_space}
+\end{figure}
+
+As described in section 3a, the parallelization uses a one-dimensional
+decomposition in which the latitudes of the physical/Fourier space variables
+and the longitudinal wavenumbers of the spectral space variables are
+distributed over the PEs. For the Fourier transform stage between physical and
+Fourier space, the latitudes are distributed over the PEs so that the
+transform requires only local operations, summing over longitudes as in
+\eqref{p2f}. On the other hand the Legendre transform between Fourier and
+spectral space, \eqref{f2s}, requires a summation over the Gaussian latitudes
+$\mu_j$, and therefore is most efficient when the latitudes are all stored
+locally on each PE and the longitudinal wavenumbers {\em m} are distributed
+over the PEs. Between the Fourier and the Legendre transforms it is therefore
+necessary to transpose between a decomposition over latitude space and one
+over longitudinal wavenumber.  The two decompositions and the direction of the
+transposition between the forward Fourier and Legendre transforms are
+illustrated in Figure \ref{fig:fourier_space}.
+
+\begin{figure}
+\centering
+{\resizebox{9cm}{!}{\includegraphics{\lfigs/transpose.eps}}}
+\caption{Transposition.}
+\label{fig:transposition}
+\end{figure}
+
+To avoid a high volume of network traffic and the possibility of consequent
+conflicts, the transposition is carried out in stages.  Figure
+\ref{fig:transposition} illustrates how the data is moved around during the
+transposition when there are four PEs.  The four columns in each matrix
+represent the data present locally on the four PEs.  At the beginning of the
+forward transposition the latitudes are distributed along each row
+(distributed over the PEs) and the Fourier modes are distributed along each
+column.
+
+The zeroth stage shows the data on the diagonal staying in place for the
+transposition. The PEs are then paired together as indicated by the arrows and
+the data is swapped between paired PEs using a call to the MPI routine {\bf
+mpi\_sendrecv}.  This pairing and swapping is performed {\em NPE} $-1$ times
+where {\em NPE} equals the number of PEs; thus each PE exchanges data with all
+others. After {\em NPE} $-1$ stages the transposition is complete and data
+that was local to one PE is distributed over the other PEs.  At the end of the
+forward transposition the Fourier modes are distributed over each row
+(distributed over the PEs) and the latitudes are distributed over each column.
+A similar procedure is used for the reverse transform.
+
+The method of pairwise transposition over {\em NPE} $-1$ stages limits the
+number of messages present in the network at any one time and thus limits
+conflicts which would otherwise slow down the transposition process.
+
+\subsection{Fortran implementation and filestructure} 
+
+To summarize the foregoing, the structure of the the main time stepping loop
+comprises the following main stages:
+\begin{list}{$\bullet$}{\setlength{\parsep}{0pt}\setlength{\itemsep}{0pt}}
+\item calculation of the nonlinear terms in physical space at time $t$
+\item forward Fourier transform
+\item transposition
+\item forward Legendre transform
+\item calculation of the prognostic variables at time $t+\Delta t$
+\item inverse Legendre transform
+\item transposition
+\item inverse Fourier transform
+\end{list}
+
+In addition, the main BOB program has an initialization stage that sets up the
+arrays, reads in the Gaussian grid and the initial conditions, and constructs
+the vertical matrices (in the case of the primitive equations).  The Gaussian
+grid and initial conditions themselves are constructed by running two other
+programs, which are compiled and run separately. There are thus three separate
+programs that are involved in running the model: {\bf gengrid.F}, which
+generates the grid, {\bf genini.F}, which generates the initial conditions,
+and the main BOB program itself, which integrates the initial condition
+forward in time.  These three programs, and their subroutine dependencies, are
+described in this section.
+
+The first program, {\bf gengrid.F}, calculates the Gaussian latitudes and
+weights and writes these to a file that is read subsequently by the other
+programs. The main calculation takes place in the subroutine {\bf pgaqd}. The
+whole program is run serially on a single processor. It need only be run once
+for a given horizontal resolution.
+
+The second program, {\bf genini.F} generates the initial condition.  It
+calculates the spectral coefficients of the three prognostic variables
+$\zeta$, $\delta$, $\Phi$ (or $\theta$ in the case of the primtive equations)
+and writes these to a single initial condition file. This program is run in
+parallel, making full use of the domain decomposition and other features of
+the main model (most of the subroutines involved in calculating the spectral
+coefficients of the prognostic variables are simply borrowed from the main BOB
+program).
+
+
+%\footnote{Note that in the model equations and their numerical
+%representation, the geopotential in the shallow water equations and the
+%potential temperature in the primitive equations play a similar
+%role. Therefore to avoid unnecessary repetition, we call both fields the
+%potential field, denoted by $\Theta$.}. 
+
+
+% Add a few sentences about how the Gaussian grid is computed in gridx?
+
+\begin{figure}
+\centering
+{\resizebox{8cm}{!}{\includegraphics{\figs/genx.eps}}}
+\caption{The example calling for the code generating the executable {\bf
+    genini.F}. The exact form of calls from {\bf initscg.F} depends on the
+    particular initial condition being generated. The calls to {\bf
+    tzstruct.F} and {\bf verini.F} are only present in the primitive equation
+    version.}
+\label{fig:genini_arb}
+\end{figure}
+
+Figure \ref{fig:genini_arb} shows the calling tree of {\bf genini.F}.  The first
+call, to the subroutine {\bf initmp.F}, performs the MPI initialization
+required for communication between the different PEs. The subroutine {\bf
+gridfile.F} then reads in the Gaussian latitudes and weights and broadcasts
+these to all the PEs as global variables. These global latitudinal variables
+are then decomposed over the PEs according to the tiling procedure described
+in section 3a by the subroutine {\bf initsht.F}. This subroutine also
+initializes the weights required for the Fourier transform and the seeds
+required for the recurrence relation that computes the Legendre polynomials.
+
+The subroutine {\bf initscg.F} has a variety of dependencies, according to the
+version of the model. In the primitive equation version calls are made to the
+subroutines {\bf tzstruct.F} and {\bf verini.F}, which initialize the vertical
+structure. These are absent in the shallow water version.  Depending on the
+type of initial condition required, a combination of {\bf initvordiv.F}, {\bf
+initphi.F}, {\bf inituth.F} and {\bf initpert.F} initializes the three
+prognostic variables in physical space. Finally the subroutine {\bf
+physical\_to\_spectral.F} transforms these fields into spectral space and {\bf
+sc\_pgather.F} gathers the fields on one PE for output to file using {\bf
+writereal.F}.
+
+The third program is the main BOB model, which does the time-stepping and
+outputs various diagnostic fields. The calling tree of this program can be
+conveniently divided into two main sections, describing the initialization and
+timestepping.  Figure \ref{fig:main_init} illustrates the model up to the
+point where the loop over time starts.  Figure \ref{fig:main_tstep} describes
+the main time-loop where the equations are ``advanced'' in time.
+
+\begin{figure}
+\centering
+{\resizebox{13cm}{!}{\includegraphics{\figs/main_init.eps}}}
+\caption{Calling tree for the main BOB during the initialization stage up
+to the loop over time.  The calls to {\bf tzstruct.F} and {\bf verini.F} are
+only present in the primitive equation version.}
+\label{fig:main_init}
+\end{figure}
+
+As in the case of {\bf genini.F}, the MPI initialization is done first with a
+call to {\bf initmp.F}. This is followed in the primitive equation version
+with a call to {\bf tzstruct.F} which initializes the vertical temperature
+profile.
+
+The main part of the initialization then begins with {\bf initmodel.F}.
+Within this subroutine, {\bf getinputs.F} reads the input namelist in {\em
+bobx.in}, which contains the filename of the initial condition, the total
+number of timesteps to be computed, the timestep length, the frequency of the
+diagnostics output, etc., and broadcasts this information to all the PEs.  The
+Gaussian latitudes and weights are then read in and broadcast by the {\bf
+gridfile.F}, after which {\bf initsht.F} decomposes the latitudes over the PEs
+and initializes the various weights and seeds required for the Fourier and
+Legendre transforms.
+
+The subroutine {\bf initfile} and its dependencies deal with the initial
+conditions. In {\bf startsht.F}, {\bf initsc.F} reads the initial condition
+file (the output from {\bf genini.F}) which contains the spectral coefficients
+of the prognostic variables. The subroutine {\bf spectral\_to\_fourier.F} then
+transforms these initial spectral coefficients into Fourier space to be ready
+to start the loop over time.
+
+Finally, in the case of the primitive equation version, the subroutine {\bf
+verini.F} computes all the ``vertical matrices'' which result from the
+vertical discretization (following Saravanan, 1992; see also Appendix B) and
+{\bf initforsc.F} computes the spectral coefficients of the forcing terms (for
+example, thermal relaxation and surface friction).
+
+\begin{figure}
+\centering
+{\resizebox{11cm}{!}{\includegraphics{\figs/main_tstep.eps}}}
+\caption{Calling tree for the main BOB program code during the loop over
+time.}
+\label{fig:main_tstep}
+\end{figure}
+
+Figure \ref{fig:main_tstep} shows the calling tree of BOB during the time
+loop. The main part of this loop, involving the subroutine {\bf sht.F}, is
+divided into four stages.  At the beginning of the loop, the prognostic
+variables and velocity fields $\zeta, \delta, \Phi, U, V$ are in Fourier
+space, with latitude distributed over the PEs. The first stage of the loop,
+{\bf fourier.F}, transforms these fields from Fourier space to physical space,
+calculates the nonlinear terms, $A,\ldots,F$ in physical space, and transforms
+the nonlinear terms from physical space to Fourier space, using, respectively,
+{\bf rfftb.F}, {\bf bldnlt.F}, and {\bf rfftf.F}. Throughout this stage, the
+latitudes are distributed over the PEs so that the forward and inverse real
+FFTs can be done on a single PE for a whole latitudinal circle. 
+
+Since the Legnedre transform from Fourier space to spectral space requires a
+summation over the Gaussian latitudes, before this stage can be performed the
+decomposition of the arrays over the PEs must be rearranged so that all
+latitudes sit locally on each PE. Thus, the second stage, {\bf transpf.F},
+performs a transposition from a latitude space decomposition to a longitudinal
+mode decomposition, as described in section 3c.  At the end of this stage, the
+fields are still in Fourier space, but with the Fourier modes distributed over
+the PEs.
+
+The third stage of the time loop involves all the operations in spectral
+space, including the time stepping of the prognostic equations, and is
+contained in the subroutine {\bf spectral.F}.  First the Legendre transforms
+are performed: {\bf loadalp.F} loads the seed values of the associated
+Legendre polynomials that are then used by {\bf genalp.F} to generate the
+Legendre coefficients ``on the fly'' as described in section 3b. By not
+storing the entire set of ALPs in memory, this procedure allows BOB to be run
+at high resolution with a low memory footprint.  The Legendre transform itself
+is calculated in {\bf analysis.F}: this transform is essentially a
+matrix-vector multiplication for each Fourier mode, summing over all the gaussian
+latitudes. Having the Fourier modes distibuted over the PEs therefore allows
+efficient parallelization of this stage.
+%
+%%  as illustrated in fig \ref{fig:mat_vec_mult}.
+%% \begin{figure}
+%% \centering
+%% {\resizebox{9cm}{!}{\includegraphics{\figs/mat_vec_mult.eps}}}
+%% \caption{Legendre transform: for each {\em m} a matrix-vector multiplication is done.}
+%% \label{fig:mat_vec_mult}
+%% \end{figure}
+%
+After {\bf analysis.F}, all the fields $A,\ldots,F$ are in spectral space.
+The subroutine {\bf advance.F} is where the actual leapfrog time-stepping
+takes place.  The ``new'' spectral coefficients at time $t+\Delta t$ are
+computed using the spectral coefficients $A^m_n,\ldots,F^m_n$ as well as the
+spectral coefficients of the prognostic variables ($\zeta, \delta, \Phi$) at
+time $t$ and $t-\Delta t$.  At the end of {\bf advance.F}, a call to {\bf
+blduv.F} computes the wind field from the vorticity and divergence fields (see
+Hack and Jakob (1992)).  The subroutine {\bf synthesis.F} performs the inverse
+Legendre transforms on the new prognostic variables and wind field at time
+$t+\Delta t$.
+
+We are now back in Fourier space with the Fourier modes {\em m} distributed
+over the PEs.  The fourth stage, {\bf transpb.F}, transposes the fields so
+that the latitudes are again distributed over the PEs.  Thus, when the program
+returns to {\bf fourier.F} the arrays are distributed such that the inverse
+FFTs can be done over all longitudes in the transformation back to physcial
+space.  The full cycle in the time-stepping process is now complete.
+
+At each timestep a call to {\bf output.F} computes and outputs several
+diagnostic quantities.  Note that when outputting variables in physical space,
+the prognostic fields used are those computed before the last call to {\bf
+advance.F}, that is, before the last time-step. For this reason an extra
+timestep than the number requested is always performed at the of the
+integration.  All output is serial so the fields are first gathered on the
+root PE before being output.  Finally, {\bf Timeadvance.F} is the subroutine
+which updates time as the timesteps are taken.
+
+
+\section{Obtaining and running the software}
+
+The source code for the shallow water and primitive equation versions of the
+model are available separately from ... ; files {\bf swbob.tar.gz} and 
+{\bf pebob.tar.gz} respectively.  After unzipping and unpacking these 
+archives have the following directory structure:
+
+{\footnotesize
+\begin{verbatim}
+          bob ---> bin
+                   grids
+                   postproc
+                   ics
+                   jobs
+                   run
+                   src
+                   test
+\end{verbatim}
+}
+
+Here and in what follows, we use {\bf bob} to denote the main directory; that
+is {\bf bob} is written for {\bf swbob} or {\bf pebob}, according to which
+version of the model is used.  The source code itself is in the directory {\bf
+src}.  The directory {\bf run} contains the run scripts used to compile the
+code and launch a model integration.  The model is run in, and the model
+output is written to, a job-specific subdirectory of {\bf jobs}. Files
+containing the initial conditions and the Gaussian grids are stored in {\bf
+icns} and {\bf grids}, respectively, and are created automatically by the grid
+initialization scripts. The {\bf postproc} directory contains
+a support program to convert 2-D BOB binary output files to 2-D netcdf files.
+
+In addition to the description of the run scripts in the following section,
+the README files that unpack with the model into the main {\bf bob} directory
+provide further details of how to run the model with various test cases. These
+test cases are described in section 4b below.
+
+The code is written using the FORTRAN 77 subset of Fortran 90, with include
+files and namelist input parameters. The message passing uses MPI for
+interprocessor communications. Fortran 90 features such as dynamic memory
+allocation and array syntax notation have been avoided as these have
+introduced performance problems in the past. The Fourier transforms are
+carried out using FFTPACK 4.0 (Schwarztrauber, 1982).
+
+\subsection{Description of the run scripts}
+
+In the {\bf run} directory there are three run scripts to generate the
+Gaussian grid, the initial conditions, and to launch a model integration. In
+each of these run scripts, various parameters need to be defined to determine
+the resolution, integration length, job name, etc. To run the model for the
+first time, the {\em rungrid}, {\em runic}, and {\em runbob} scripts should be 
+configured and executed in order.  
+
+\subsubsection{rungrid}
+
+Before the code can be run, the Gaussian grid for the appropriate resolution
+must first be generated (one needs to do this only once for a given
+resolution). Set the spectral resolution using the variable {\em res} in the
+run script {\em rungrid} (e.g. T170, T341, etc.).  Now execute the script {\em
+rungrid}: this compiles and builds the executable {\bf gridx} using the
+Makefile in {\bf bob/src/grid}. The executable calculates the Gaussian
+latitudes and weights and outputs these in the grid file GRID.T{\em res},
+where {\em res} is the spectral resolution. This grid file is then moved to
+the directory {\bf bob/grids}.
+
+\subsubsection{runic}
+
+Once the grid has been generated, the initial condition can be computed using
+the run script {\em runic}. Again, set the spectral resolution in the run
+script, as well as the number of vertical model levels, {\em plev}%
+%
+\footnote{ The parameter {\em plev} must be set even for the shallow water
+equations: by setting {\em plev} $>1$, it is possible to run the shallow water
+equations in an uncoupled, stacked, multilevel mode, where {\em plev} defines
+the number of uncoupled layers to be run. Setting {\em plev} $ = 1$ gives the
+usual single layer shallow water system.}%
+%
+, and the type of initial condition, {\em icn} (dependent on the particular
+test-case or integration to be done).  Now execute the script {\em runic}:
+this compiles and builds the executable {\bf inix}, using the Makefile in the
+appropriate {\em icn}-dependent subdirectory of {\bf bob/src/genini}.
+The executable is launched using LoadLeveler if the script is running on AIX,
+or run directly on MacOS X.
+
+The executable calculates the spectral coefficients of the initial condition
+on the prognostic variables and outputs these in the file {\em icn}.T{\em
+res}L{\em plev}.ini, where {\em icn}, {\em res}, and {\em plev} are as defined
+in {\bf runic}.  This file is then placed in the directory {\bf bob/ics}.
+
+Note that the only horizontal resolution parameter that needs to be set is the
+spectral resolution. The number of longitudes, {\em plon} is determined from
+the spectral resolution in the run scripts and placed in the include file,
+{\em params.h}. From this number, other dimensions, such as the number of
+latitudes {\em plat}, are computed in {\em dims.h}.  Many dimensions only
+involve {\em plat}/2, taking advantage of the hemispherical symmetry of the
+associated Legendre polynomials (ALPs) as discussed in Rivier et al. (2002).
+In setting the number of longitudes, one needs to keep in mind that the number
+of latitudes divided by 2: {\em plat}/2 must be divisible by {\em nlat2} so
+that the tiling in physical space can be done correctly (see details of the
+tiling in section 3a above).
+
+In addition to the initial condition file created in {\bf bob/ics}, the
+script {\em runic} also creates a job directory {\em jobname} in {\bf
+bob/jobs}, where {\em jobname} = {\em label}.{\em icn}.T{\em res}L{\em
+plev}.ic, for some identifier {\em label} defined in {\em runic}. The
+executable {\bf inix} is run in this job directory and the following
+diagnostic files are copied/generated there:
+%
+\begin{list}{}{%
+\setlength{\parsep}{0pt}%
+\setlength{\itemsep}{0pt}%
+\setlength{\labelsep}{3ex}%
+\setlength{\itemindent}{0ex}%
+\setlength{\labelwidth}{20ex}%
+\setlength{\leftmargin}{\labelwidth+\labelsep}}
+\item[{\em runic}:] a copy of the runscript,
+\item[{\em icx.out}:] an output file containing various WRITE
+  statements from the code (standard out),
+\item[{\em mpi.err, mpi.out}:] error and output files generated by MPI,
+\item[{\em proclog.{\em PE\#}}:] output files used for debugging
+purposes, containing information from each processing element (PE).
+\end{list}
+
+\subsubsection{runbob}
+
+Once the initial condition is generated, one can run the main code.  Set the
+various paramters in the run script {\em runbob} to define the resolution,
+length of integration, timestep, type of initial condition, number of nodes,
+etc.  These parameters are used to create a namelist in an input file {\em
+bobx.in} that is read by the main program. Executing the script {\em runbob}
+creates this input file, compiles and builds the executable {\bf bobx} using
+the Makefile in {\bf bob/src/model/}, and submits the executable to the
+batch queue using {\em llsubmit} on AIX or runs it directly on MacOS X.  
+The executable runs in the job directory {\bf
+bob/jobs/}{\em label}.{\em XX}.T{\em res}L{\em plev}. Similar diagnostic
+files as those for {\em runic} listed above are output in this directory.  In
+addition, various model fields and physical quantities computed during the
+course of the integration are also output in this directory. See the README
+files provided with the model archive for details of the fields output in the
+various test cases.
+
+\subsubsection{Interactive job submission}
+
+The two run scripts, {\em runic} and {\em runbob} described above, run
+the model using the LoadLeveler batch submission protocol that may be machine
+specific. For testing and development purposes we have included two
+interactive scripts {\em runic\_interactive} and {\em
+runbob\_interactive} that are identical to {\em runic} and {\em runbob}
+except that they exit after the compilation of the code and the
+creation of the job directory. For example, an interactive
+PBS session can then be launched using a command such as
+\begin{verbatim}
+              qsub -I -l nodes=4:ppn=2
+\end{verbatim}
+following the instructions issued by the interactive script.
+
+\subsection{Test case solutions}
+
+\subsubsection{Shallow water equations}
+
+To provide a means of verifying the correct installation of the code, we
+provide test cases that be computed and checked against known solutions. The
+first of these, for the shallow water equation version, describes the
+evolution of a zonal jet from a perturbed, baroclinically unstable initial
+condition. Full details can be found in Galewsky et al. (2003). The model is
+run for 10 days for a fixed value of the diffusion coefficient, and the
+resolution is increased systematically until the solution has converged
+numerically. The vorticity field at day 6 of this converged solution is shown
+in Figure \ref{fig:test-bti}.
+
+\begin{figure}
+\centering
+{\resizebox{14cm}{!}{\includegraphics{\figs/test-bti.eps}}}
+\caption{Relative vorticity at day 6 for the shallow water barotropic
+	instability test case, with a resolution of T341.  Contour interval is
+	$2\times10^{-5}\times(\ldots, -3, -1, 1, 3,\ldots)$ and negative contours
+	are dashed.  (From the output file bti.T341.z.0006.)  }
+\label{fig:test-bti}
+\end{figure}
+
+To run the barotropic instability test case, the variable {\em icn} is set to
+{\em icn} $=$ {\em bti} in the scripts {\em runic} and {\em runbob}. The
+horizontal resolution and the length of the timestep (as number of timesteps
+per day) should be set in conjunction, the timestep decreasing for increasing
+resolution to satisfy the CFL condition. Typical values for the pair ({\em
+res}, {\em tstd}) are (21,36), (42,72), (85,144), (170,288), (341,576). The
+total number of model days to be run can be set to {\em ndays} $=10$. Finally,
+the order of the diffusion can be set to {\em delorder} $=2$, for ordinary
+diffusion, or {\em delorder} $=4$ for scale-selective hyperdiffusion. Having
+set the order of the diffusion, an appropriate diffusion coefficient is set
+automatically in the script.  The values ({\em res}, {\em tstd}) $=$
+(341,576), {\em ndays} $=10$, and {\em delorder} $=4$ were used to produce
+\ref{fig:test-bti}, the data for which is output in the file {\em
+jobname}.z.{\em dddd}. Also output from the model are the geopotential height
+and divergence fields, in the files {\em jobname}.t.{\em dddd} and {\em
+jobname}.d.{\em dddd}, respectively.
+
+\subsubsection{Primitive equations}
+
+Finally, we provide brief details of how to run two test cases with the primitive
+equation version of BOB. The first of these is a baroclinically unstable
+initial value problem presented in Polvani and Scott (2003). The second is the
+Held and Suarez (1994) climatology.
+
+A particular test case is selected by setting the variable {\em icn} in the
+scripts {\em runic} and {\em runbob}: {\em icn} $=$ {\em ps} corresponds to
+Polvani-Scott and {\em icn} $=$ {\em hs} corresponds to Held-Suarez. In
+addition it is necessary to define {\em tstd}, the number of timesteps per
+day, {\em plev} the number of vertical levels, {\em ndays} the number of days
+to be integrated, and {\em delorder}, the order of the hyperdiffusion operator
+used to prevent enstrophy build up at the small scales.
+
+For the Polvani-Scott test case {\em tstd} should be set according to the
+spectral resolution {\em res}. Specifically, the pair ({\em res}, {\em tstd})
+can take the values (21,36), (42,72), (85,144), (170,288), (341,576). That is
+the time-step should be halved for each doubling of the horizontal
+resolution. The number of vertical levels can be chosen to be any reasonable
+number, with 20 being the default. The order of the hyperdiffusion can be
+chosen to be 2 or 4. According to the definition {\em delorder} the diffusion
+coeeficient is set to the appropriate value to reproduce the results of
+Polvani and Scott (2003).
+
+For a list of all the diagnostic files produced during the integration of this
+test case, see the file README\_ps in the model archive.  Among the
+diagnostics are files of the form {\em jobname}.z.{\em dddd}, containing the
+relative vorticity field in the whole domain on each of the days {\em dddd}.
+Figure ~\ref{fig:test-ps} shows the relative vorticity at the lowest model level of the
+Polvani-Scott test case with {\em delorder} $=4$, at a spectral resolution of
+T341, with 20 vertical levels after 10 days of integration.
+
+\begin{figure}
+\centering
+{\resizebox{14cm}{!}{\includegraphics{\figs/test-ps.eps}}}
+\caption{Surface (975 hPa) relative vorticity at day 10 for the primitive
+	equation baroclinic instability test case, with a resolution of T341
+	with 20 vertical levels.  Contour interval is
+	$2\times10^{-5}\times(\ldots, -3, -1, 1, 3,\ldots)$ and negative
+	contours are dashed.  (From the output file ps.T341L20.z.0010.)  }
+\label{fig:test-ps}
+\end{figure}
+
+
+\begin{figure}
+\centering
+{\resizebox{7cm}{!}{\includegraphics{\figs/test-hs1.eps}}}
+{\resizebox{7cm}{!}{\includegraphics{\figs/test-hs2.eps}}}
+\caption{Time averaged and zonally averaged zonal velocity and potential
+	temperature, run at T42 with 20
+	equally spaced pressure levels. Time average is over the last 1000
+	days of a 1200 day run. Contour interval for $\bar u$ is 4 m/s, negative contours
+	dashed; contour interval for $\bar\theta$ is 5 K.}
+\label{fig:test-hs}
+\end{figure}
+
+For the Held-Suarez test case the values of the variables that need to be set
+are: ({\em res}, {\em tstd}) $=(42,72)$; {\em delorder} $=8$; {\em plev}
+$=20$, and {\em ndays} $=1200$. Among the diagnostic fields output from this
+integration (again, see the README\_hs for a full list) are the zonal averages
+of the zonal velocity and potential temperature fields in the files {\em
+jobname}.u.zavg and {\em jobname}.t.zavg respectively. These quantities are
+defined at the Gaussian latitudes, the model levels, and on each day. To
+reproduce the corresponding figure from Held and Suarez (1994) the time
+average of these fields is taken over the last 1000 days of the integration,
+discarding the initial 200 day spin-up period. These fields are shown in
+Figure~\ref{fig:test-hs}.
+
+\clearpage
+%\newpage
+\pagenumbering{roman}
+\setcounter{page}{27}
+\section*{Acknowledgements}
+
+\addcontentsline{toc}{section}{Acknowledgements}
+
+The BOB model was written at the National Center for Atmospheric Research and is the result of a collaboration
+between the  Computational Science Section of the Scientific Computing Division  of NCAR and the
+Department of Applied Physics and Applied Mathematics at Columbia University. 
+The authors would like to thank the support received from the many individuals who have assisted in this work, particularly 
+John Dennis and Dr. Steve Thomas at NCAR, and Dr. Joe Galewski at Columbia University. The authors gratefully
+acknowledge financial support received by NCAR through the Department of Energy Climate Change Prediction Program to
+perform this work. 
+
+
+\clearpage
+
+\newpage
+
+\section*{References} 
+
+\addcontentsline{toc}{section}{References}
+
+\lmpref{Foster, I. T. and Worley, P. H., 1994: 
+Parallel algorithms for the spectral transform method. ORNL/TM-12507, 40 pp.}
+
+\lmpref{Galewski, J., Polvani, L. M. and Scott, R. K., 2003:
+An initial-value problem test case for the shallow water equations.
+{\it Mon. Weather Rev.}, In preparation.}
+
+\lmpref{Hack, J. J., and Jakob, R., 1992:
+Description of a Shallow Water Model Based on the Spectral Transform
+Method. NCAR Technical Note NCAR/TN-343+STR, 39 pp.}
+
+\lmpref{Held, I. H., and Suarez, M. J., 1994:
+A proposal for the intercomparison of the dynamical cores of
+atmospheric general circulation models.
+{\it Bull. Amer. Meteor. Soc.,} {\bf 75,} 1825--1830.}
+
+\lmpref{Polvani, L. M. and Scott, R. K., 2002:
+An initial-value problem for testing the dynamical core of atmospheric
+general circulation models.
+{\it Mon. Weather Rev.}, Submitted.}
+
+\lmpref{Rivier L., Loft R. and Polvani L. M., 2002: An Efficient
+Spectral Dynamical Core for Distributed Memory Computers.
+{\it Mon. Weather Rev.,} {\bf 130,} No. 5, pp 1384--1390.}
+
+\lmpref{Saravanan R., 1992: A Mechanistic Spectral
+Primitive Equation Model using Pressure
+Coordinates. http://www.cgd.ucar.edu/gds/svn/svn.html.}
+
+\lmpref{Swarztrauber, P. N., 1982:
+Vectorizing the FFTs. {\it Parallel Computations,} G. Rodrigue, Ed., Academic
+Press, 51--83.}
+
+\lmpref{Swarztrauber, P. N., 1993:
+The vector harmonic transform method for solving partial differential
+equations in spherical geometry. 
+{\it Mon. Weather Rev.,} {\bf 121,} 3415--3437.}
+
+\lmpref{Williamson, D. L., Drake, J. B, Hack, J. J., Jakob, R., and 
+Swarztrauber, P. N., 1992:
+A standard test set for numerical approximations to the shallow water
+equations in spherical geometry.
+{\it J. Comput. Phys.,} {\bf 102,} 211--224.}
+
+\newpage
+
+%\appendix
+
+%% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% \section{Glossary}
+%% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%% {\raggedright
+%% \setlength{\parskip}{2ex}
+
+%% \indent {\bf ALP}\\
+%% stands for Associated Legendre Polynomials.
+
+%% {\bf d8damp}\\
+%% /model/del8.h: REAL\_TYPE d8damp \\
+%% /model/del8.h: parameter( d8damp=1.0d0/(SecPerDay/10.d0) )\\
+%% Del 8 hyperdiffusivity coefficient with dimension of $1/time$.\\
+%% Used in verini.F 
+
+%% {\bf eps}\\
+%% /spectral/mderiv.h  REAL\_TYPE eps(nvsc) \\
+%% /spectral/mderiv.h  common /mderiv/ eps \\
+%% Coefs needed when replacing the derivatives
+%% of the Legendre Polynomials by the polynome themselves
+%% CF Rudy Jakob's thesis: Fast and Parallel Spectral Transform
+%% Algorithms for Global Shallow Water Models, {\sl Cooperative thesis No
+%% 144, University of Colorado and National Center for Atmospheric
+%% Research, 127 pp.}(1993).\\
+%% Computed in initmderiv.F in intsht.F
+
+%% {\bf fftptr}\\
+%% /spectral/fft.h    INT\_TYPE  fftptr(jelemd) ! points to appropriate fft \\
+%% /spectral/fft.h    common /wts/fftwts,fftptr,lonmax,numlons \\
+%% Points to appropriate fft \\
+%% Computed in initsht (if plonmax is the same for all latitudes,
+%% $fftptr(je)=1$ for all je) \\
+%% Used in the calls to the ffts
+
+%% {\bf genp}\\
+%% /spectral/alp.h: REAL\_TYPE genp(3,nvsc) \\
+%% /spectral/alp.h: common /alp/ Pseed, genp, P \\
+%% coef of Swarztrauber's reccurence relation (cf MWR vol 121, no 12, pp
+%% 3415-3437)\\
+%% Computed in initgenalp.F in initsht.F
+
+%% {\bf ic}\\
+%% Real/Imaginary part index. In the code the complex
+%% spectral coefficients are separated into their real (ic=0)
+%% and imaginary (ic=1) part.
+
+%% {\bf jebeg}\\
+%% /spectral/decomp.h:      INT\_TYPE jebeg($0:P\_NODE-1$)\\
+%% /spectral/decomp.h:      common /jdec/ ... jebeg ...\\
+%% Beginning of the global latitudinal index for a tile element on a given PE.\\
+%% Computed in src\_common/spectral/jdecomp.F\\
+%% Used in all the loops over physical space
+
+%% {\bf jeend}\\
+%% /spectral/decomp.h:      INT\_TYPE jeend(0:P\_NODE-1)
+%% /spectral/decomp.h:      common /jdec/ ... jeend ...
+%% End of the global latitudinal index for a tile element on a given PE.\\
+%% Computed in src\_common/spectral/jdecomp.F\\
+%% Used in all the loops over physical space
+
+%% {\bf jeg}\\
+%% Global index (i.e. know throughout all PEs); specifies along the
+%% longitudinal axis, a specific ``tile'' or element.
+%% cf figure \ref{fig:phys_decomp}.
+
+%% {\bf jelemd}\\
+%% /include/dims.h: parameter$(jelemd=(jelemg-1)/P_NODE + 1)$\\
+%% Max number of tiles per PE\\
+%% Defined as a parameter in dims.h\\
+%% Used to dimension arrays on PEs
+
+%% {\bf nn}\\
+%% Max value of n i.e. 42 for a spectral triangular truncation
+%% of T42.
+
+%% {\bf PE}\\
+%% stands for Processing Element; synonym of processors.
+%% Depending on the architecture of the machine and the number of PEs
+%% used for the computation, the PEs can belong to only one node of the
+%% machine or several of them.
+
+%% {\bf plon}\\
+%% Number of longitudes, set in params.h, saved in dims.h
+
+%% {\bf plonmax}\\
+%% /model/coord.h: INT\_TYPE  plonmax(jelemg) ! spacing between\\
+%% longitudes \\
+%% /model/coord.h: common /coord/ plonmax,colatitude,gausswt,coslat\\
+%% Read in from the gridfile\\
+%% Used in initcoord for ex
+
+%% {\bf rank}\\
+%% Number assigned to every PE involved in the computation.
+%% The numbering usually starts at 0. For 4 PEs, rank has the
+%% values 0,1,2,3. 
+%% }
+
+\newpage
+\section*{Appendix A -- The Vertical Matrices}
+\addcontentsline{toc}{section}{Appendix A -- The Vertical Matrices}
+
+In addition to the matrices, $M_{\theta\rightarrow\hat\Phi}$,
+$M_{\delta\rightarrow\omega}$, and $M_{\hat\delta\rightarrow\delta}$ defined
+by \eqref{t2gpcp}, \eqref{d2w}, and \eqref{dcap2d}, used in the discretization
+of the hydrostatic and continuity equations, various other ``vertical''
+matrices are used in the formulation of the primitive equation version of the
+model. For completeness, these are defined here. Full details of these
+matrices and their construction can be found in Saravanan (1992).
+
+The $(K-1)\times K$ matrix $M_{\hat\delta\rightarrow\delta}$ defined by
+\eqref{dcap2d} has a generalized left inverse
+$M_{\delta\rightarrow\hat\delta}$ with the property
+$M_{\delta\rightarrow\hat\delta}M_{\hat\delta\rightarrow\delta}=I$, where $I$
+is the $(K-1)\times(K-1)$ identity matrix. The $K\times(K-1)$ matrix
+$M_{\delta\rightarrow\hat\delta}$ can be written as:
+\begin{equation}\label{d2dcap}
+\left[M_{\delta\rightarrow\hat\delta}\right]_{k,k'} = 
+\begin{cases}
+-\frac12 & \text{if $k'=k$},\\
++\frac12 & \text{if $k'=k+1$},\\
+0 & \text{otherwise}.
+\end{cases}
+\end{equation}
+This matrix is used to calculate the half-level values of a prognostic
+quantity such as the divergence defined on full levels.
+
+Two other matrices arise from the separation of the potential temperature
+field into a reference profile $\theta^R(z)$ and departure
+$\theta'=\theta-\theta^R$. This separation is needed for the purposes of the
+semi-implicit time-stepping scheme, which treats terms associated with gravity
+waves implicitly and the nonlinear terms explicitly. Thus, we define a
+$K\times(K-1)$ matrix $M_{\omega\rightarrow H}$, indicating the operation from
+$\omega$ to the linearization about $\theta^R(z)$ of the nonlinear terms
+appearing on the right-hand side of the last equation in \eqref{pe}. This
+matrix has the form
+\begin{equation}\label{w2tt}
+\left[M_{\omega\rightarrow H}\right]_{k,k'} = 
+\begin{cases}
+\frac{\hat\theta^R_{k+\frac12}}{\Delta p_k} & \text{if $k'=k$ or $k'=k-1$},\\
+0 & \text{otherwise}.
+\end{cases}
+\end{equation}
+To allow for the calculation of these linear terms directly from the density,
+the $K\times K$ matrix $M_{\delta\rightarrow H}$ is then defined as the matirx
+product $M_{\delta\rightarrow H}=M_{\omega\rightarrow
+H}M_{\delta\rightarrow\omega}$.  Similarly we define the $K\times K$ matrix
+$M_{\theta\rightarrow\Phi}$ as the matrix product
+$M_{\theta\rightarrow\Phi}=M_{\hat\delta\rightarrow\delta}M_{\theta\rightarrow\hat\Phi}$.
+This allows the direct computation on model full-levels of the $\nabla^2\Phi$
+term in the right-hand side of the middle equation in \eqref{pe}.
+
+A final set of vertical matrices arise from the implicit treatment of the
+hyperdiffusion terms added to the right-hand sides of \eqref{pe}.  First, we
+define the following (implicit) diffusion factors:
+\begin{align}
+\gamma^{corr}_u&=\left[1+\alpha2\Delta
+  t\gamma_u\left(\nabla^2+\frac{a^2}{2}\right)^n\right]^{-1} \label{ucorr} \\
+\gamma^{corr}_\theta&=\left[1+\alpha2\Delta
+  t\gamma_\theta\nabla^{2n}\right]^{-1} \label{tcorr} 
+\end{align}
+where $0\le\alpha\le1$ is the implicitness of the scheme ($=0$ for explicit),
+$\Delta t$ is the time step, $n$ is the order of the hyperdiffusion, and
+$\gamma_u$ and $\gamma_\theta$ are the hyperdiffusion coefficients. The term
+$a/2$ in \eqref{ucorr} represents a correction appropriate to diffusion on a
+sphere of radius $a$, and ensures that a state of solid-body rotation is not
+affected by the diffusion.  We then define two further $K\times K$ matrices by
+\begin{align}
+M_{impcor1}&=M_{\delta\rightarrow\hat\delta}
+\left[I-(\alpha2\Delta t)^2 \gamma^{corr}_u\gamma^{corr}_\theta
+\nabla^2 M_{\theta\rightarrow\hat\Phi} M_{\hat\delta\rightarrow H}\right]^{-1}
+ M_{\hat\delta\rightarrow\delta}\gamma_u^{corr}\\ 
+M_{impcor2}&=M_{impcor1}\gamma_\theta^{corr}
+\nabla^2 M_{\theta\rightarrow\Phi}(\alpha2\Delta t) 
+\end{align}
+where $M_{\hat\delta\rightarrow H}=M_{\delta\rightarrow
+H}M_{\hat\delta\rightarrow\delta}$. Because these matrices are operators in
+spectral space (because of the Laplacians) they also depend on spectral
+wavenumber.
+
+All the above matrices are defined in the subroutine {\bf verini.F}. Of these,
+the matrices $M_{\delta\rightarrow H}$, $M_{\Theta\rightarrow\delta}$,
+$M_{impcor1}$, and $M_{impcor2}$ are used in the time-stepping subtroutine
+{\bf advance.F} and are stored in the header file {\bf vertstruct.h}.  The
+following list indicates the correspondence between the Fortran variable names
+in the program and the matrices defined above:
+
+\vspace{3ex}
+\begin{tabular}{p{2cm}p{8mm}p{5cm}}
+d2dcap & $\rightarrow$ & $M_{\delta\rightarrow\hat\delta}$\\
+dcap2d & $\rightarrow$ & $M_{\hat\delta\rightarrow\delta}$\\
+d2w    & $\rightarrow$ & $M_{\delta\rightarrow\omega}$\\
+w2tt   & $\rightarrow$ & \hspace{-9.5pt}$-M_{\omega\rightarrow H}$\\
+t2gpcp & $\rightarrow$ & $M_{\Theta\rightarrow\hat\Phi}$\\
+d2tt   & $\rightarrow$ & \hspace{-9.5pt}$-M_{\delta\rightarrow H}$\\
+nnt2dt & $\rightarrow$ & $M_{\hat\delta\rightarrow\delta}M_{\Theta\rightarrow\hat\Phi}=M_{\Theta\rightarrow\delta}$\\
+impcor & $\rightarrow$ & $M_{impcor1}$\\
+impco2 & $\rightarrow$ & $M_{impcor2}$
+\end{tabular}
+
+
+\end{document}
+
